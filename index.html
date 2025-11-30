@@ -1,0 +1,921 @@
+import React, { useState, useEffect } from 'react';
+import { Palette, X, ChevronRight, Menu, ArrowRight, Layers, PenTool, Globe, Trash2, Edit, Save, Plus, Mail, Phone, MapPin, Award } from 'lucide-react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import { 
+  getFirestore, 
+  doc, 
+  setDoc, 
+  deleteDoc, 
+  onSnapshot, 
+  collection, 
+  query, 
+  addDoc, 
+  updateDoc,
+  getDocs,
+  setLogLevel // 导入 setLogLevel
+} from 'firebase/firestore';
+
+// -----------------------------------------------------------------------------
+// 模拟数据：仅用于首次运行初始化数据库
+// -----------------------------------------------------------------------------
+const INITIAL_PORTFOLIO_ITEMS = [
+  // --- 网页设计 (2 modules) ---
+  { id: 13, title: "TAWA 智能手表详情页", category: "网页设计", order: 10, year: "2025", client: "TAWA Watch", url: "https://images.unsplash.com/photo-1534972195531-d756b9bfa9f2?q=80&w=2070&auto=format&fit=crop", shortDesc: "【产品详情页】科技与文化的融合，多功能智能手表营销着陆页。", description: "为一款面向穆斯林用户的智能手表设计的产品详情页。设计核心在于平衡产品的功能展示（如朝拜方向、宣礼时间）与科技感，同时融入伊斯兰文化的美学元素。", challenge: "如何在单一页面中清晰地组织复杂的功能介绍、用户手册和品牌理念？", solution: "采用模块化卡片布局，将功能信息（如Qibla Direction, Azan Clock）分区域展示，并利用大图和精炼文字强调核心卖点，优化用户在移动端和PC端的阅读体验。" },
+  { id: 16, title: "BAOS 智能电子烟SMART VAPE品牌视觉", category: "网页设计", order: 11, year: "2025", client: "YOOZ", url: "https://images.unsplash.com/photo-1579586326079-5b721e05d97e?q=80&w=2070&auto=format&fit=crop", shortDesc: "【科技品牌】全球首款SMART VAPE产品宣传视觉设计（含官网主页风格）。", description: "为YOOZ旗下的'SMART VAPE'产品线提供视觉支持，旨在通过现代、时尚的设计语言传达'be Yourself and More'的年轻品牌理念，助力产品在全球市场发布。", challenge: "在严格的行业规定下，打造出既吸引年轻消费者又符合品牌调性的前卫视觉识别。", solution: "使用高对比度的配色和极简的排版，突出产品的科技感和精致感。设计系列化宣传图、海报及展会物料，确保线上线下品牌视觉的统一性和冲击性。" },
+  
+  // --- UI 设计 (2 modules) ---
+  { id: 14, title: "TAWA 宗教功能表盘", category: "UI设计", order: 20, year: "2025", client: "TAWA Watch", url: "https://images.unsplash.com/photo-1616055866755-f2d1847c13e5?q=80&w=2070&auto=format&fit=crop", shortDesc: "【表盘设计】融合伊斯兰元素的智能手表界面设计。", description: "专为TAWA智能手表设计的多款主题表盘，将伊斯兰文化元素（如几何纹样）与功能信息（如Qibla方向、礼拜提醒）融合，致力于打造符合用户精神需求的产品体验。", challenge: "在保持文化庄重感的同时，实现复杂功能（如Tasbih Counter、Azan Clock）的直观可视化。", solution: "采用卡片或环形进度条分区，减少信息堆叠。将关键功能图标化，结合深色模式背景，确保用户能迅速读取信息，并优化其在日常和宗教活动中的操作习惯。" },
+  { id: 7, title: "跨平台移动应用界面", category: "UI设计", order: 21, year: "2024", client: "FitnessAI", url: "https://images.unsplash.com/photo-1596558485741-92751f9c8f25?q=80&w=2070&auto=format&fit=crop", shortDesc: "【界面设计】为健康App设计的现代化、无障碍移动端界面。", description: "FitnessAI 是一款利用AI指导健身的移动应用。我们的设计目标是确保界面的易用性、数据的快速反馈以及运动过程中的视觉舒适度。", challenge: "在小屏幕上有效展示复杂的训练计划和生物反馈数据。", solution: "采用卡片式设计和底部导航栏，简化信息层级。利用颜色（绿色/红色）作为状态指示器，并严格遵守 WCAG 2.1 规范，保证对比度。" },
+
+  // --- 品牌设计 (1 module) ---
+  { id: 15, title: "SAVIOR 户外服装系列 (AIGC)", category: "品牌设计", order: 30, year: "2024", client: "SAVIOR", url: "https://images.unsplash.com/photo-1618698284534-192667104a37?q=80&w=2070&auto=format&fit=crop", shortDesc: "【AI 视觉叙事】利用 Midjourney 重构的商业户外服装广告系列。", description: "一项探索 AI 赋能商业视觉的实验项目，旨在为户外服装品牌 SAVIOR 快速生成高品质、风格统一的广告视觉。涵盖夹克、保暖背心等产品线。", challenge: "确保 AI 生成的图像在创意性、美学表现和商业可用性之间取得平衡，并能批量化输出。", solution: "通过 LinkFox 和 ComfyUI 等工具进行 AI 融合创作，利用精准的 Prompt Engineering 和 ControlNet 技术，实现对光影、材质和模特姿态的精确控制，提升创意表达和项目执行效率。" },
+
+  // --- 电商设计 (4 modules) ---
+  { id: 9, title: "亚马逊爆款主图优化", category: "电商设计", order: 40, year: "2024", client: "GlobalSell", url: "https://images.unsplash.com/photo-1598403362145-21d42894b41a?q=80&w=2070&auto=format&fit=crop", shortDesc: "【亚马逊主图设计】基于A/B测试结果的高转化率Listing主图。", description: "针对欧美市场优化户外产品主图。设计目标是在竞争激烈的搜索结果页中脱颖而出，直观传达产品的核心价值和应用场景。", challenge: "在平台限制下，最大化突出产品的卖点和功能。", solution: "使用高对比度的环境渲染图（Contextual Image），并运用信息图表（Infographics）清晰标注关键尺寸和独特功能，确保符合亚马逊规范的同时提高点击率。" },
+  { id: 10, title: "新品发布易拉宝设计", category: "电商设计", order: 41, year: "2024", client: "TechFuture", url: "https://images.unsplash.com/photo-1549419149-1be773e4b7b2?q=80&w=2070&auto=format&fit=crop", shortDesc: "【易拉宝设计】科技感十足的线下展会宣传物料。", description: "为AI硬件新品发布会设计的配套易拉宝。设计强调未来感和线条美学，利用深蓝和电光紫的渐变背景，突出产品的先进性。", challenge: "在人流密集的展会现场，用最少的文字吸引观众驻足。", solution: "采用巨幅产品渲染图配合一个精炼的Slogan（如：'Rethink the Possible'）。信息层级严格控制在3层以内，保证远距离的辨识度。" },
+  { id: 4, title: "双11大促主视觉", category: "电商设计", order: 42, year: "2023", client: "ShopMall", url: "https://images.unsplash.com/photo-1626785774573-4b7993125651?q=80&w=2070&auto=format&fit=crop", shortDesc: "【促销海报设计】高转化率的C4D立体视觉海报。", description: "利用Cinema 4D构建了一个超现实的购物星球。漂浮的几何体象征着无限的商品选择，高饱和度的霓虹配色在移动端屏幕上极具视觉冲击力。", challenge: "在信息爆炸的促销期瞬间抓住用户眼球。", solution: "建立视觉层级：3D主标题 > 核心爆品 > 利益点。动态海报中加入了重力感应效果，用户倾斜手机时，背景元素会有视差移动。" },
+  { id: 21, title: "产品介绍折页设计", category: "电商设计", order: 43, year: "2024", client: "GlobalPrint", url: "https://images.unsplash.com/photo-1517478056262-d271c7784382?q=80&w=2070&auto=format&fit=crop", shortDesc: "【折页设计】三折页产品介绍，简洁明了的线下宣传资料。", description: "为一款新科技产品设计的A4三折页。强调信息架构的合理性，使用图形化元素代替冗长文字，确保在短时间内抓住潜在客户的注意力。", challenge: "在有限的版面内，平衡品牌形象、产品功能与联系信息。", solution: "采用清晰的三栏结构，每栏聚焦一个核心信息（痛点/解决方案/CTA）。使用统一的色块和图标系统，增强阅读效率和专业性。" },
+  
+  // --- 文创设计 (2 modules) ---
+  { id: 19, title: "北海公园白塔文创全案", category: "文创设计", order: 50, year: "2024", client: "北海公园", url: "https://images.unsplash.com/photo-1599420138927-e438e8e79e67?q=80&w=2070&auto=format&fit=crop", shortDesc: "【IP化设计】“白塔影里话千年”IP形象与系列文创周边。", description: "围绕北京北海公园的标志性建筑白塔，设计了一套现代风格的文创产品。项目包含IP表情包设计、文具套组（笔记本、胶带、书签）和礼品类（丝巾、钥匙扣、抱枕等）。", challenge: "如何将庄重的历史建筑转化为年轻化、有温度的日常消费品。", solution: "提取白塔的几何造型和历史色彩，创作出可爱的'龙颜大悦'等IP表情包，增强互动性。产品设计上结合了现代简约风格和传统纹样，平衡了文化底蕴与当代审美。" },
+  { id: 20, title: "桃源刺绣非遗文创", category: "文创设计", order: 51, year: "2023", client: "毕业设计", url: "https://images.unsplash.com/photo-1578332152781-a64d0a1b8d23?q=80&w=2070&auto=format&fit=crop", shortDesc: "【非遗传承】将桃源刺绣创新转化为当代艺术衍生品。", description: "以桃源地区具有文化代表性的刺绣艺术为灵感，进行创新设计与转化。将刺绣图纹解构重组，应用于丝巾、滑板、抱枕、手机壳等多种当代生活产品，让非遗文化融入日常生活。", challenge: "在保持刺绣精髓和传统艺术特性的同时，赋予产品现代的实用性和美感。", solution: "采用高饱和度的波普艺术风格对传统纹样进行二次创作，打破传统边界。衍生品注重年轻群体审美，例如滑板和潮流手袋，实现传统文化与现代潮流的有机结合。" },
+  
+  // --- 包装设计 (0 modules) ---
+];
+
+// -----------------------------------------------------------------------------
+// 常量
+// -----------------------------------------------------------------------------
+// 定义排序权重
+const CATEGORY_ORDER = {
+  "网页设计": 1,
+  "UI设计": 2,
+  "品牌设计": 3,
+  "电商设计": 4,
+  "文创设计": 5,
+  "包装设计": 6,
+  "全部": 0,
+};
+
+// 重新定义类别，包含包装设计以便筛选器显示完整
+const CATEGORIES = ["全部", "网页设计", "UI设计", "品牌设计", "电商设计", "文创设计", "包装设计"];
+const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+// Firebase & Firestore instances
+let app, auth, db;
+let collectionPath = '';
+
+// -----------------------------------------------------------------------------
+// 实用工具函数：带指数退避的重试函数
+// -----------------------------------------------------------------------------
+const retryOperation = async (operation, maxRetries = 5) => {
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+            return await operation();
+        } catch (error) {
+            if (attempt === maxRetries) {
+                throw error;
+            }
+            // 使用指数退避等待
+            const delay = Math.pow(2, attempt) * 1000 + Math.random() * 1000;
+            console.warn(`Firestore operation failed (attempt ${attempt}). Retrying in ${delay / 1000}s...`, error.message);
+            await new Promise(resolve => setTimeout(resolve, delay));
+        }
+    }
+};
+
+// -----------------------------------------------------------------------------
+// 组件：导航栏 (保持不变)
+// -----------------------------------------------------------------------------
+const Navigation = ({ activeTab, setActiveTab, isMobileMenuOpen, setIsMobileMenuOpen }) => {
+  // 更新导航项，将 Contact 改为 About Me
+  const navItems = ["Gallery", "Management", "About Me"];
+  
+  return (
+    <nav className="fixed top-0 w-full z-50 bg-[#1d1d1f]/80 backdrop-blur-xl border-b border-white/5 transition-all duration-300">
+      <div className="max-w-[980px] mx-auto px-6 h-12 flex justify-between items-center text-[12px]">
+        {/* Logo */}
+        <div 
+          className="flex items-center space-x-2 cursor-pointer opacity-90 hover:opacity-100 transition-opacity"
+          onClick={() => { setActiveTab("gallery"); window.scrollTo(0,0); }}
+        >
+          <Palette size={18} className="text-white" />
+          <span className="font-semibold tracking-wide text-white">LUMEN DESIGN</span>
+        </div>
+
+        {/* Desktop Nav */}
+        <div className="hidden md:flex items-center space-x-8 text-[#f5f5f7]">
+          {navItems.map((item) => (
+            <button 
+              key={item}
+              onClick={() => setActiveTab(item.toLowerCase().replace(/\s/g, ''))}
+              className={`opacity-80 hover:opacity-100 transition-opacity tracking-wide ${activeTab === item.toLowerCase().replace(/\s/g, '') ? 'text-white font-medium opacity-100' : ''}`}
+            >
+              {item === 'Management' ? '管理' : item === 'About Me' ? '关于我' : item}
+            </button>
+          ))}
+        </div>
+
+        {/* Mobile Menu Icon */}
+        <div className="md:hidden">
+          <button 
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            className="text-[#f5f5f7]"
+          >
+            {isMobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile Menu Dropdown */}
+      {isMobileMenuOpen && (
+        <div className="md:hidden bg-[#1d1d1f] border-b border-white/10 absolute w-full">
+          <div className="px-6 py-4 space-y-4 text-[14px] text-[#f5f5f7]">
+            {navItems.map((item) => (
+              <button 
+                key={item}
+                onClick={() => { setActiveTab(item.toLowerCase().replace(/\s/g, '')); setIsMobileMenuOpen(false); }}
+                className="block w-full text-left py-2 border-b border-white/5"
+              >
+                {item === 'Management' ? '管理' : item === 'About Me' ? '关于我' : item}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </nav>
+  );
+};
+
+// -----------------------------------------------------------------------------
+// 组件：项目详情模态框 (保持不变)
+// -----------------------------------------------------------------------------
+const ProjectDetailModal = ({ item, onClose }) => {
+  if (!item) return null;
+
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col bg-[#000000] animate-in fade-in slide-in-from-bottom-4 duration-500 overflow-y-auto">
+      <button 
+        onClick={onClose}
+        className="fixed top-4 right-4 z-50 p-2 bg-zinc-800/50 backdrop-blur-md rounded-full text-white/80 hover:text-white hover:bg-zinc-700/50 transition-all"
+      >
+        <X size={24} />
+      </button>
+
+      <div className="w-full h-[50vh] md:h-[70vh] relative shrink-0">
+        <img 
+          src={item.url} 
+          alt={item.title} 
+          className="w-full h-full object-cover"
+          onError={(e) => { e.target.onerror = null; e.target.src = "https://placehold.co/1200x800/27272a/ffffff?text=Image+Not+Found" }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-transparent to-transparent opacity-90" />
+        <div className="absolute bottom-0 left-0 w-full p-8 md:p-16 max-w-5xl mx-auto">
+          <p className="text-zinc-400 text-sm md:text-base font-medium tracking-wider mb-2 uppercase">{item.category} / {item.year}</p>
+          <h1 className="text-4xl md:text-6xl font-bold text-white tracking-tighter mb-4">{item.title}</h1>
+          <p className="text-xl md:text-2xl text-zinc-200 font-light max-w-2xl leading-relaxed">{item.shortDesc}</p>
+        </div>
+      </div>
+
+      <div className="w-full bg-[#000000] text-[#f5f5f7] px-6 py-16 md:py-24">
+        <div className="max-w-4xl mx-auto grid md:grid-cols-3 gap-12 md:gap-24">
+          
+          <div className="md:col-span-1 space-y-8 border-t border-white/10 pt-8 md:border-none md:pt-0">
+             <div>
+               <h3 className="text-sm font-semibold text-zinc-500 uppercase tracking-widest mb-2">客户</h3>
+               <p className="text-lg">{item.client}</p>
+             </div>
+             <div>
+               <h3 className="text-sm font-semibold text-zinc-500 uppercase tracking-widest mb-2">服务</h3>
+               <p className="text-lg">{item.category}</p>
+             </div>
+             <div>
+               <h3 className="text-sm font-semibold text-zinc-500 uppercase tracking-widest mb-2">年份</h3>
+               <p className="text-lg">{item.year}</p>
+             </div>
+          </div>
+
+          <div className="md:col-span-2 space-y-12">
+            <section className="space-y-4">
+              <h2 className="text-3xl font-semibold tracking-tight">设计背景</h2>
+              <p className="text-lg text-zinc-400 leading-relaxed font-light">
+                {item.description}
+              </p>
+            </section>
+
+            <div className="grid md:grid-cols-2 gap-8 pt-8">
+              <div className="bg-[#1d1d1f] p-8 rounded-2xl">
+                <h3 className="text-xl font-medium mb-4 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-red-500"></span>
+                  挑战
+                </h3>
+                <p className="text-zinc-400 leading-relaxed text-sm">
+                  {item.challenge}
+                </p>
+              </div>
+              <div className="bg-[#1d1d1f] p-8 rounded-2xl">
+                <h3 className="text-xl font-medium mb-4 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-green-500"></span>
+                  解决方案
+                </h3>
+                <p className="text-zinc-400 leading-relaxed text-sm">
+                  {item.solution}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-[#1d1d1f] py-12 text-center">
+        <button 
+          onClick={onClose}
+          className="text-zinc-400 hover:text-white transition-colors text-sm font-medium tracking-widest uppercase"
+        >
+          关闭项目详情
+        </button>
+      </div>
+    </div>
+  );
+};
+
+// -----------------------------------------------------------------------------
+// 组件：关于我面板 (已更新工作经验)
+// -----------------------------------------------------------------------------
+const AboutMePanel = () => {
+    // 个人信息和经验
+    const personalInfo = {
+        name: "杨丹丹 (Yang Dandan)",
+        age: "24岁",
+        education: "本科", 
+        skills: "从事视觉传达设计两年，擅长海报设计、电商物料等平面方向，并参与过表盘设计与网站等UI项目。熟练掌握多种AI设计工具（如liblib、LinkFox、即梦、豆包等），具备良好的执行力与学习力。",
+        contact: [
+            { icon: <Phone size={20} />, label: "电话", value: "18969624356" },
+            { icon: <Mail size={20} />, label: "邮箱", value: "3155315860@qq.com" },
+            { icon: <MapPin size={20} />, label: "地点", value: "中国 深圳 (出生: 2002.1.19)" },
+        ],
+        // 完整的奖项列表
+        awards: [
+            "2023 EPACC第七届国际环保公益设计大赛铜奖",
+            "2023 BEDA英国生态设计奖铜奖",
+            "第四届香港当代设计奖文创组铜奖、策划组铜奖",
+            "2022年国际海洋艺术节“海星奖”国际大学生艺术展优秀奖",
+            "“坚果”VI手册二等奖",
+            "中国大学生广告艺术节学院奖入围奖x4、优秀奖x2",
+            "2021年第二届全国大学生财经素养大赛一等奖",
+            "2021年全国大学生组织管理能力竞赛校级赛二等奖",
+        ],
+    };
+
+    // -------------------------------------------------------------------
+    // UPDATED: 修改苏州花豹科技有限公司的时间并增加稿定（厦门）科技有限公司的实习经验
+    // -------------------------------------------------------------------
+    const workExperience = [
+        {
+            company: "深圳市心之礼电子有限公司",
+            title: "视觉设计师",
+            duration: "2025.08 - 2025.11",
+            responsibilities: [
+                "主导独立站多场景平面物料设计工作，负责节日活动海报（如黑五、万圣节、感恩节等）全流程输出。",
+                "参与广交会展位相关物料设计，包括折页、产品册等宣传品。",
+                "运用多款 AI 设计工具（如 LinkFox）大幅提升制作效率，整体提效约 60%。",
+            ]
+        },
+        {
+            company: "深圳市爱保护科技有限公司",
+            title: "平面设计师",
+            duration: "2024.03 - 2025.08",
+            responsibilities: [
+                "负责多类智能产品的视觉工作，涵盖表盘、详情页及电商物料。",
+                "完成多款云表盘与定制表盘的视觉设计与输出。",
+                "负责智能眼镜详情页的文案整理、卖点提炼与整体视觉呈现。",
+                "参与亚马逊产品主图及相关展示图设计。",
+            ]
+        },
+        {
+            company: "苏州花豹科技有限公司(深圳分公司)",
+            title: "平面设计师",
+            // UPDATED DURATION
+            duration: "2023.07 - 2024.03", 
+            responsibilities: [
+                "数字设计: 主导官网、产品页、品牌页的 UI/UX 视觉设计，确保品牌统一与体验流畅。",
+                "营销与包装: 设计产品包装、海报、易拉宝、展示图等宣传物料，支撑线上线下营销。",
+            ]
+        },
+        { // ADDED INTERNSHIP EXPERIENCE
+            company: "稿定（厦门）科技有限公司",
+            title: "平面设计师 (实习)",
+            duration: "2023.02 - 2023.06",
+            responsibilities: [
+                "负责平面模板设计，包括简单的手机海报及长图海报等。",
+                "参与创作内容并优化设计稿，确保设计符合平台要求。",
+            ]
+        }
+    ];
+
+    return (
+        <div className="px-6 py-24 md:py-32 max-w-5xl mx-auto text-[#f5f5f7] animate-in fade-in duration-700">
+            
+            {/* 头部信息 */}
+            <header className="text-center mb-16">
+                <div className="w-32 h-32 mx-auto rounded-full bg-[#1d1d1f] flex items-center justify-center mb-4">
+                    <img 
+                        src="https://placehold.co/128x128/3a3a3c/ffffff?text=Avatar" 
+                        alt="Profile Avatar" 
+                        className="rounded-full w-28 h-28 object-cover opacity-80"
+                    />
+                </div>
+                <h1 className="text-5xl md:text-6xl font-bold tracking-tighter text-white">{personalInfo.name}</h1>
+                {/* 仅显示本科，移除了年龄和专业描述 */}
+                <p className="text-xl text-[#86868b] mt-2">{personalInfo.education} | 视觉传达设计</p>
+            </header>
+
+            {/* 主要内容网格布局 */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
+                
+                {/* 左侧：简介 & 联系方式 */}
+                <div className="lg:col-span-1 space-y-10">
+                    
+                    {/* 简介与技能 */}
+                    <section className="p-6 bg-[#1d1d1f] rounded-xl border border-zinc-700/50 shadow-lg">
+                        <h2 className="text-2xl font-semibold mb-4 border-b border-zinc-700 pb-2 flex items-center gap-2">
+                            <PenTool size={20} className="text-blue-400"/> 专业概览
+                        </h2>
+                        <p className="text-lg text-zinc-300 leading-relaxed mb-4">
+                            Hi，我叫杨丹丹，期待在新的团队中持续成长并创造价值。
+                        </p>
+                        <ul className="space-y-3 text-zinc-400 text-sm">
+                            <li className="flex items-start">
+                                <span className="flex-shrink-0 mr-2 text-blue-400">∙</span>
+                                <span>{personalInfo.skills}</span>
+                            </li>
+                            <li className="flex items-start">
+                                <span className="flex-shrink-0 mr-2 text-blue-400">∙</span>
+                                <span>专注于视觉传达设计两年，具备良好的执行力与学习力。</span>
+                            </li>
+                        </ul>
+                    </section>
+
+                    {/* 联系方式 */}
+                    <section className="p-6 bg-[#1d1d1f] rounded-xl border border-zinc-700/50 shadow-lg">
+                        <h2 className="text-2xl font-semibold mb-4 border-b border-zinc-700 pb-2 flex items-center gap-2">
+                             <Phone size={20} className="text-green-400"/> 联系方式
+                        </h2>
+                        <ul className="space-y-4">
+                            {personalInfo.contact.map((item, index) => (
+                                <li key={index} className="flex items-center text-zinc-300">
+                                    <span className="flex-shrink-0 mr-4 text-green-400">{item.icon}</span>
+                                    <div>
+                                        <p className="text-sm text-zinc-500">{item.label}</p>
+                                        <p className="text-lg font-medium">{item.value}</p>
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                    
+                    {/* 获奖证书部分 - 已添加获奖证书列表 */}
+                    <section className="p-6 bg-[#1d1d1f] rounded-xl border border-zinc-700/50 shadow-lg">
+                        <h2 className="text-2xl font-semibold mb-4 border-b border-zinc-700 pb-2 flex items-center gap-2">
+                             <Award size={20} className="text-yellow-400"/> 获奖证书 (Awards)
+                        </h2>
+                        <ul className="space-y-3 text-zinc-300 text-base">
+                            {personalInfo.awards.map((award, index) => (
+                                <li key={index} className="flex items-start">
+                                    {/* 使用星标作为列表标记，突出荣誉 */}
+                                    <span className="flex-shrink-0 mr-2 mt-1 text-yellow-400">★</span>
+                                    <span className='font-light'>{award}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                </div>
+
+                {/* 右侧：工作经验 */}
+                <div className="lg:col-span-2">
+                    <section>
+                        <h2 className="text-3xl font-bold tracking-tight mb-8 text-white">工作经验</h2>
+                        
+                        <div className="space-y-12">
+                            {workExperience.map((job, index) => (
+                                <div key={index} className="relative pl-6 border-l-2 border-zinc-700/50 group">
+                                    <div className="absolute -left-[7px] top-0 w-3 h-3 rounded-full bg-blue-600 group-hover:bg-blue-400 transition-colors" />
+                                    
+                                    <div className="mb-2">
+                                        <h3 className="text-xl font-semibold text-white">{job.title}</h3>
+                                        <p className="text-sm text-zinc-400">{job.company} · {job.duration}</p>
+                                    </div>
+
+                                    <ul className="space-y-2 text-zinc-300 text-base">
+                                        {job.responsibilities.map((resp, i) => (
+                                            <li key={i} className="flex items-start">
+                                                <span className="flex-shrink-0 mr-2 mt-1 text-zinc-500">→</span>
+                                                <p className='font-light'>{resp}</p>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                </div>
+            </div>
+
+        </div>
+    );
+};
+
+// -----------------------------------------------------------------------------
+// 组件：管理面板 (保持不变)
+// -----------------------------------------------------------------------------
+const ManagementPanel = ({ portfolioItems, setPortfolioItems, isAuthReady, userId }) => {
+  const [editingItem, setEditingItem] = useState(null);
+  const [isNewItem, setIsNewItem] = useState(false);
+  
+  // collectionRef 不再是顶层状态，依赖于 db 实例
+  const collectionRef = db && collectionPath ? collection(db, collectionPath) : null; 
+
+  // 默认空项目对象
+  const emptyItem = {
+    title: '', category: CATEGORIES[1], year: new Date().getFullYear().toString(), 
+    client: '', url: '', shortDesc: '', description: '', 
+    challenge: '', solution: '', order: 999 
+  };
+
+  const handleEditClick = (item) => {
+    setEditingItem(item);
+    setIsNewItem(false);
+    window.scrollTo(0, 0); // 滚动到顶部以显示表单
+  };
+
+  const handleAddClick = () => {
+    setEditingItem(emptyItem);
+    setIsNewItem(true);
+    window.scrollTo(0, 0);
+  };
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setEditingItem(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleSave = async () => {
+    if (!editingItem || !isAuthReady || !db) {
+        console.error("Save failed: Auth not ready or DB not initialized.");
+        return;
+    }
+
+    try {
+      const dataToSave = { ...editingItem };
+      // 从数据中移除 Firestore ID，Firestore 会自动处理
+      delete dataToSave.firestoreId; 
+      // 确保 id 属性也被移除，避免冲突
+      delete dataToSave.id;
+
+      // 确保 order 是数字
+      if (typeof dataToSave.order === 'string') {
+          dataToSave.order = parseInt(dataToSave.order, 10) || 999;
+      }
+      
+      // 自动设置类别权重，方便管理
+      if (!dataToSave.order || dataToSave.order === 999) {
+          // 初始权重 + 随机数确保不冲突
+          dataToSave.order = (CATEGORY_ORDER[dataToSave.category] || 9) * 10 + Math.floor(Math.random() * 9);
+      }
+      
+      const operation = async () => {
+        if (isNewItem) {
+          // 添加新项目
+          await addDoc(collectionRef, dataToSave);
+          console.log("项目添加成功!");
+        } else {
+          // 更新现有项目
+          const itemRef = doc(db, collectionPath, editingItem.firestoreId);
+          await updateDoc(itemRef, dataToSave);
+          console.log("项目更新成功!");
+        }
+      };
+
+      await retryOperation(operation);
+
+      setEditingItem(null);
+      setIsNewItem(false);
+
+    } catch (error) {
+      console.error("保存项目失败:", error);
+    }
+  };
+
+  const handleDelete = async (item) => {
+    if (!isAuthReady || !item.firestoreId || !db) {
+        console.error("Delete failed: Auth not ready or DB not initialized.");
+        return;
+    }
+
+    // 简单模态框替代 alert/confirm
+    if (window.confirm(`确认删除项目: "${item.title}"?`)) {
+      try {
+        const operation = async () => {
+            const itemRef = doc(db, collectionPath, item.firestoreId);
+            await deleteDoc(itemRef);
+            console.log("项目删除成功!");
+        };
+        await retryOperation(operation);
+      } catch (error) {
+        console.error("删除项目失败:", error);
+      }
+    }
+  };
+
+  const InputField = ({ label, name, type = 'text', value, onChange, options }) => (
+    <div className="flex flex-col space-y-1">
+      <label className="text-sm font-medium text-zinc-300">{label}</label>
+      {type === 'textarea' ? (
+        <textarea
+          name={name}
+          value={value}
+          onChange={onChange}
+          rows={3}
+          className="bg-[#1d1d1f] border border-zinc-700 rounded-lg p-3 text-white focus:ring-blue-500 focus:border-blue-500"
+        />
+      ) : type === 'select' ? (
+        <select
+          name={name}
+          value={value}
+          onChange={onChange}
+          className="bg-[#1d1d1f] border border-zinc-700 rounded-lg p-3 text-white focus:ring-blue-500 focus:border-blue-500"
+        >
+          {options.map(opt => (
+            <option key={opt} value={opt}>{opt}</option>
+          ))}
+        </select>
+      ) : (
+        <input
+          type={type}
+          name={name}
+          value={value}
+          onChange={onChange}
+          className="bg-[#1d1d1f] border border-zinc-700 rounded-lg p-3 text-white focus:ring-blue-500 focus:border-blue-500"
+        />
+      )}
+    </div>
+  );
+
+  return (
+    <div className="px-6 py-24 md:py-32 max-w-5xl mx-auto text-[#f5f5f7] animate-in fade-in duration-700">
+      <h2 className="text-4xl md:text-5xl font-bold tracking-tighter mb-4 text-white">作品集管理</h2>
+      <p className="text-lg text-[#86868b] mb-10">在这里您可以对项目进行添加、编辑和删除操作，数据将实时同步。</p>
+
+      {/* Auth Status */}
+      {!isAuthReady && (
+        <div className="bg-red-900/50 border border-red-700 p-4 rounded-xl mb-6 text-sm text-red-300">
+          正在连接数据库，请稍候...
+        </div>
+      )}
+      
+      {/* Edit/Add Form */}
+      {editingItem && (
+        <div className="bg-[#1d1d1f] p-8 rounded-xl shadow-2xl mb-12 border border-zinc-700/50">
+          <h3 className="text-3xl font-semibold mb-6">{isNewItem ? '添加新项目' : `编辑项目: ${editingItem.title}`}</h3>
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <InputField label="项目名称 (Title)" name="title" value={editingItem.title} onChange={handleChange} />
+            <InputField 
+                label="类别 (Category)" 
+                name="category" 
+                value={editingItem.category} 
+                onChange={handleChange}
+                type="select"
+                options={CATEGORIES.filter(c => c !== "全部")}
+            />
+            <InputField label="年份 (Year)" name="year" value={editingItem.year} onChange={handleChange} />
+            <InputField label="客户 (Client)" name="client" value={editingItem.client} onChange={handleChange} />
+            {/* 增加排序字段 Order */}
+            <InputField label="排序权重 (Order - 数字越小越靠前)" name="order" value={editingItem.order} onChange={handleChange} type="number" />
+            <div className='md:col-span-2' />
+
+            <div className="md:col-span-2">
+              <InputField label="图片 URL (Image URL)" name="url" value={editingItem.url} onChange={handleChange} />
+            </div>
+            <div className="md:col-span-2">
+              <InputField label="简短描述 (Short Description)" name="shortDesc" value={editingItem.shortDesc} onChange={handleChange} type="textarea" />
+            </div>
+            <div className="md:col-span-2">
+              <InputField label="设计背景 (Description)" name="description" value={editingItem.description} onChange={handleChange} type="textarea" />
+            </div>
+            <InputField label="挑战 (Challenge)" name="challenge" value={editingItem.challenge} onChange={handleChange} type="textarea" />
+            <InputField label="解决方案 (Solution)" name="solution" value={editingItem.solution} onChange={handleChange} type="textarea" />
+          </div>
+
+          <div className="flex justify-end space-x-4 mt-8">
+            <button
+              onClick={() => setEditingItem(null)}
+              className="px-6 py-2 border border-zinc-600 rounded-full text-zinc-300 hover:bg-zinc-800 transition-colors"
+            >
+              取消
+            </button>
+            <button
+              onClick={handleSave}
+              className="px-6 py-2 bg-blue-600 rounded-full text-white font-medium hover:bg-blue-700 transition-colors flex items-center gap-2"
+            >
+              <Save size={18} /> {isNewItem ? '添加项目' : '保存更改'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Add New Button */}
+      {!editingItem && (
+        <button 
+          onClick={handleAddClick}
+          disabled={!isAuthReady}
+          className="flex items-center gap-2 mb-8 px-6 py-3 bg-green-600 rounded-xl text-white font-medium hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Plus size={20} /> 添加新作品
+        </button>
+      )}
+
+      {/* Project List */}
+      <div className="space-y-4">
+        {portfolioItems.map((item) => (
+          <div key={item.firestoreId} className="flex justify-between items-center bg-[#1d1d1f] p-4 rounded-xl border border-zinc-700/50">
+            <div className='flex-1 min-w-0'>
+              <p className="text-lg font-medium truncate">{item.title}</p>
+              <span className="text-sm text-[#86868b]">{item.category} / {item.year}</span>
+            </div>
+            <div className="flex space-x-3 ml-4">
+              <button
+                onClick={() => handleEditClick(item)}
+                className="p-2 rounded-full text-blue-400 hover:bg-zinc-700 transition-colors"
+                title="编辑"
+              >
+                <Edit size={18} />
+              </button>
+              <button
+                onClick={() => handleDelete(item)}
+                className="p-2 rounded-full text-red-400 hover:bg-zinc-700 transition-colors"
+                title="删除"
+              >
+                <Trash2 size={18} />
+              </button>
+            </div>
+          </div>
+        ))}
+        {portfolioItems.length === 0 && isAuthReady && (
+          <div className="md:col-span-2 text-center py-12 text-[#86868b] border border-dashed border-zinc-700 rounded-xl">
+            当前作品集为空。请点击“添加新作品”按钮开始创建您的作品集。
+          </div>
+        )}
+         {portfolioItems.length === 0 && !isAuthReady && (
+          <div className="md:col-span-2 text-center py-12 text-[#86868b] border border-dashed border-zinc-700 rounded-xl">
+            正在加载数据...
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// -----------------------------------------------------------------------------
+// 主应用组件
+// -----------------------------------------------------------------------------
+export default function App() {
+  // 默认激活 gallery
+  const [activeTab, setActiveTab] = useState("gallery");
+  const [filter, setFilter] = useState("全部");
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [portfolioItems, setPortfolioItems] = useState([]);
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [userId, setUserId] = useState(null);
+
+  // --- Firebase Setup and Data Fetching ---
+  useEffect(() => {
+    // 启用 Firebase 调试日志
+    setLogLevel('debug'); 
+    
+    try {
+      if (!app) {
+        app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+        // 使用公共路径存储，方便多人编辑
+        collectionPath = 'artifacts/' + appId + '/public/data/portfolio_items';
+      }
+      
+      // 1. 认证
+      const handleAuth = async () => {
+        try {
+          if (initialAuthToken) {
+            await signInWithCustomToken(auth, initialAuthToken);
+          } else {
+            await signInAnonymously(auth);
+          }
+        } catch (error) {
+          console.error("Firebase Authentication Error:", error);
+          // 尝试回退到匿名登录
+          await signInAnonymously(auth); 
+        }
+      };
+
+      // 2. 监听认证状态变化 (关键修改点)
+      const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+        if (user) {
+          setUserId(user.uid);
+          setIsAuthReady(true);
+          console.log("User signed in successfully:", user.uid);
+
+          const itemsRef = collection(db, collectionPath);
+          
+          // 3. 检查并初始化数据 (确保在认证完成后执行)
+          try {
+            const checkAndInitData = async () => {
+                const snapshot = await getDocs(itemsRef);
+                if (snapshot.empty) {
+                  console.log("Collection empty. Initializing with sample data.");
+                  for (const item of INITIAL_PORTFOLIO_ITEMS) {
+                    await addDoc(itemsRef, item);
+                  }
+                }
+            };
+            await retryOperation(checkAndInitData);
+          } catch (error) {
+              console.error("Data Initialization/Check Error:", error);
+          }
+
+          // 4. 实时监听数据 (确保在认证完成后执行)
+          const unsubscribeSnapshot = onSnapshot(itemsRef, (querySnapshot) => {
+            const items = [];
+            querySnapshot.forEach((doc) => {
+              items.push({ firestoreId: doc.id, ...doc.data() });
+            });
+            // 排序逻辑：先按类别权重（Category Order），再按项目自定义 Order
+            items.sort((a, b) => {
+                const orderA = CATEGORY_ORDER[a.category] || 99;
+                const orderB = CATEGORY_ORDER[b.category] || 99;
+                
+                if (orderA !== orderB) {
+                    return orderA - orderB;
+                }
+                // 如果类别相同，则按项目内部 order 字段排序
+                return (a.order || 999) - (b.order || 999);
+            });
+            setPortfolioItems(items);
+          }, (error) => {
+            console.error("Firestore Snapshot Error:", error);
+          });
+          
+          return () => unsubscribeSnapshot();
+        } else {
+          setIsAuthReady(false);
+          setUserId(null);
+          console.log("User signed out or auth state unknown.");
+        }
+      });
+
+      handleAuth();
+      return () => unsubscribeAuth();
+
+    } catch (error) {
+      console.error("Firebase Initialization Error:", error);
+    }
+  }, []);
+  // --- End Firebase Setup ---
+
+  // 筛选逻辑
+  const filteredItems = filter === "全部" 
+    ? portfolioItems 
+    : portfolioItems.filter(item => item.category === filter);
+
+  useEffect(() => {
+    if (selectedItem) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = 'unset';
+    }
+  }, [selectedItem]);
+
+  return (
+    <div className="bg-[#000000] min-h-screen font-sans selection:bg-zinc-700 selection:text-white">
+      <Navigation 
+        activeTab={activeTab} 
+        setActiveTab={setActiveTab}
+        isMobileMenuOpen={isMobileMenuOpen}
+        setIsMobileMenuOpen={setIsMobileMenuOpen}
+      />
+
+      <main className="pt-12">
+        {activeTab === 'gallery' && (
+          <div className="animate-in fade-in duration-700">
+            {/* Hero Section */}
+            <section className="relative px-6 py-32 md:py-48 max-w-[980px] mx-auto text-center">
+              <h1 className="text-5xl md:text-8xl font-bold text-transparent bg-clip-text bg-gradient-to-b from-white to-white/40 tracking-tighter mb-6 pb-2">
+                Design <br className="md:hidden"/> that speaks.
+              </h1>
+              <p className="text-xl md:text-2xl text-[#86868b] max-w-2xl mx-auto font-light leading-normal">
+                创造极致的视觉体验。我们不仅设计表面，更设计感知。
+              </p>
+            </section>
+
+            {/* Filter Bar */}
+            <div className="sticky top-12 z-40 bg-[#000000]/80 backdrop-blur-md py-4 border-b border-white/5 mb-12">
+              <div className="flex overflow-x-auto no-scrollbar justify-start md:justify-center gap-2 px-6 max-w-7xl mx-auto">
+                {CATEGORIES.map(cat => (
+                  <button
+                    key={cat}
+                    onClick={() => setFilter(cat)}
+                    className={`whitespace-nowrap px-4 py-1.5 rounded-full text-[13px] font-medium transition-all duration-300 ${
+                      filter === cat 
+                        ? 'bg-white text-black' 
+                        : 'bg-[#1d1d1f] text-[#86868b] hover:text-white hover:bg-[#2d2d2f]'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Portfolio Grid */}
+            <div className="px-4 md:px-6 pb-32 max-w-[1200px] mx-auto">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-12">
+                {portfolioItems.length === 0 && isAuthReady && (
+                   <div className="md:col-span-2 text-center py-24 text-[#86868b]">
+                     作品集数据加载完成，但当前筛选下没有项目。请尝试其他分类或在“管理”页面添加新项目。
+                   </div>
+                )}
+                {filteredItems.map((item) => (
+                  <div 
+                    key={item.firestoreId} 
+                    className="group cursor-pointer flex flex-col gap-4"
+                    onClick={() => setSelectedItem(item)}
+                  >
+                    {/* Card Image Wrapper */}
+                    <div className="relative overflow-hidden rounded-3xl bg-[#1d1d1f] aspect-[4/3] md:aspect-[16/10]">
+                      <img 
+                        src={item.url} 
+                        alt={item.title}
+                        className="w-full h-full object-cover transform transition-transform duration-700 ease-out group-hover:scale-105 opacity-90 group-hover:opacity-100"
+                        onError={(e) => { e.target.onerror = null; e.target.src = "https://placehold.co/1200x800/27272a/ffffff?text=Image+Not+Found" }}
+                      />
+                      <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors duration-500" />
+                    </div>
+                    
+                    {/* Card Text */}
+                    <div className="px-2">
+                      <div className="flex justify-between items-baseline mb-1">
+                        <h3 className="text-xl md:text-2xl font-semibold text-[#f5f5f7] tracking-tight group-hover:text-white transition-colors">
+                          {item.title}
+                        </h3>
+                        <span className="text-xs font-medium text-[#86868b] uppercase tracking-wider">{item.category}</span>
+                      </div>
+                      <p className="text-[#86868b] text-sm md:text-base line-clamp-2 leading-relaxed">
+                        {item.shortDesc}
+                      </p>
+                      <div className="mt-3 inline-flex items-center text-xs font-medium text-white opacity-0 transform translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300">
+                        查看案例 <ChevronRight size={12} className="ml-1" />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Management Tab */}
+        {activeTab === 'management' && (
+          <ManagementPanel 
+            portfolioItems={portfolioItems} 
+            setPortfolioItems={setPortfolioItems} 
+            isAuthReady={isAuthReady}
+            userId={userId}
+          />
+        )}
+
+        {/* About Me Tab (已更新) */}
+        {activeTab === 'aboutme' && (
+          <AboutMePanel />
+        )}
+      </main>
+
+      {/* Detail Modal Layer */}
+      {selectedItem && (
+        <ProjectDetailModal item={selectedItem} onClose={() => setSelectedItem(null)} />
+      )}
+
+      <footer className="bg-[#1d1d1f] py-12 border-t border-white/5 mt-auto">
+        <div className="max-w-[980px] mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-6">
+          <p className="text-[#86868b] text-xs">Copyright © {new Date().getFullYear()} Lumen Design. All rights reserved.</p>
+          <div className="flex gap-6 text-[#86868b] text-xs">
+            <a href="#" className="hover:text-white hover:underline">隐私政策</a>
+            <a href="#" className="hover:text-white hover:underline">使用条款</a>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
